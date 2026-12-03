@@ -3,6 +3,7 @@ const router = express.Router();
 const { authenticateToken } = require('../middleware/auth');
 const { RedeEmpresarial, User, Empresa, Agendamento } = require('../models');
 const { checkTrialValid, checkCpfCnpjUsed, getTrialStatus, createTrial } = require('../middleware/trialMiddleware');
+const { resolveRedeAdminWhere } = require('../utils/redeAdminQuery');
 
 // Middleware para verificar se usuário é admin de rede
 const isRedeAdmin = async (req, res, next) => {
@@ -13,10 +14,7 @@ const isRedeAdmin = async (req, res, next) => {
     console.log('🔍 isRedeAdmin - redeId:', redeId, 'userId:', userId);
     
     const rede = await RedeEmpresarial.findOne({
-      where: {
-        id: redeId,
-        usuario_admin_id: userId
-      }
+      where: resolveRedeAdminWhere(userId, redeId)
     });
     
     console.log('🌐 isRedeAdmin - rede encontrada:', rede ? { id: rede.id, admin_id: rede.usuario_admin_id } : 'Não encontrada');
