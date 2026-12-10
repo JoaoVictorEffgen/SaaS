@@ -296,6 +296,75 @@ const main = async () => {
     assert(cancelByCustomer.response.status === 400, 'Agendamento concluído não deveria ser cancelável');
   });
 
+  await run('isolamento de /agendamentos/hoje e regras de agendamento', async () => {
+    const today = new Date();
+    const todayKey = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, '0'),
+      String(today.getDate()).padStart(2, '0')
+    ].join('-');
+
+    const ownToday = await api('/agendamentos', {
+      method: 'POST',
+      body: JSON.stringify({
+        empresa_id: 1,
+        funcionario_id: 2,
+        data_agendamento: todayKey,
+        hora_inicio: '16:00',
+        servicos: [1]
+      })
+    }, customerToken);
+    assert(ownToday.response.status === 201, 'Agendamento de hoje do cliente deveria ser criado');
+
+    const otherCustomerLogin = await getTokenByLogin('cliente.novo@timeflow.local', '12345678', 'cliente');
+    const leakedToday = await api('/agendamentos/hoje', {}, otherCustomerLogin);
+    assert(leakedToday.response.status === 200, '/agendamentos/hoje deveria retornar 200');
+    assert(Array.isArray(leakedToday.body), '/agendamentos/hoje deveria retornar um array');
+    assert(
+      !leakedToday.body.some((item) => Number(item.id) === Number(ownToday.body.id)),
+      'Cliente novo não deveria ver o agendamento de hoje de outro cliente'
+    );
+
+    const otherCompanyLogin = await getTokenByLogin('empresa.nova@timeflow.local', '12345678', 'empresa');
+    const otherCompanyMe = await api('/empresas/me', {}, otherCompanyLogin);
+    assert(otherCompanyMe.response.status === 200 && otherCompanyMe.body.id, 'Empresa nova deveria existir');
+
+    const crossTenant = await api('/agendamentos', {
+      method: 'POST',
+      body: JSON.stringify({
+        empresa_id: otherCompanyMe.body.id,
+        funcionario_id: 2,
+        data_agendamento: '2026-12-22',
+        hora_inicio: '10:00',
+        servicos: [1]
+      })
+    }, customerToken);
+    assert(crossTenant.response.status === 404, 'Funcionário de outra empresa deveria ser recusado');
+
+    const toCancel = await api('/agendamentos', {
+      method: 'POST',
+      body: JSON.stringify({
+        empresa_id: 1,
+        funcionario_id: 2,
+        data_agendamento: '2026-12-23',
+        hora_inicio: '15:00',
+        servicos: [1]
+      })
+    }, customerToken);
+    assert(toCancel.response.status === 201, 'Agendamento para teste de confirmação inválida deveria ser criado');
+
+    const canceled = await api(`/agendamentos/${toCancel.body.id}/cancelar`, {
+      method: 'PUT',
+      body: JSON.stringify({ justificativa: 'Cancelado no e2e' })
+    }, customerToken);
+    assert(canceled.response.status === 200, 'Cancelamento deveria retornar 200');
+
+    const confirmCanceled = await api(`/agendamentos/${toCancel.body.id}/confirmar`, {
+      method: 'PUT'
+    }, employeeToken);
+    assert(confirmCanceled.response.status === 400, 'Confirmar agendamento cancelado deveria retornar 400');
+  });
+
   await run('bloqueio de duplicidade de horário', async () => {
     const first = await api('/agendamentos', {
       method: 'POST',

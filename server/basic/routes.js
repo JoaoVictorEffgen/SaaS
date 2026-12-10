@@ -77,6 +77,28 @@ const canTransitionStatus = (currentStatus, nextStatus) => {
   return (allowed[from] || []).includes(to);
 };
 
+const appointmentsVisibleTo = (user) => {
+  if (!user) return [];
+  if (user.tipo === 'cliente') {
+    return state.appointments.filter((item) => Number(item.cliente_id) === Number(user.id));
+  }
+  if (user.tipo === 'funcionario') {
+    return state.appointments.filter((item) => Number(item.funcionario_id) === Number(user.id));
+  }
+  if (user.tipo === 'empresa') {
+    const company = getCompanyByUserId(user.id);
+    if (!company) return [];
+    return state.appointments.filter((item) => Number(item.empresa_id) === Number(company.id));
+  }
+  return [];
+};
+
+const localDateKey = (date = new Date()) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  String(date.getDate()).padStart(2, '0')
+].join('-');
+
 router.get('/health', (req, res) => {
   res.json({
     status: 'OK',
@@ -429,27 +451,13 @@ router.put('/funcionarios/agendamento/:id/status', requireAuth, requireType(['fu
 });
 
 router.get('/agendamentos', requireAuth, (req, res) => {
-  let data = [];
-  if (req.user.tipo === 'cliente') {
-    data = state.appointments.filter((item) => Number(item.cliente_id) === Number(req.user.id));
-  } else if (req.user.tipo === 'funcionario') {
-    data = state.appointments.filter((item) => Number(item.funcionario_id) === Number(req.user.id));
-  } else {
-    const company = getCompanyByUserId(req.user.id);
-    data = state.appointments.filter((item) => Number(item.empresa_id) === Number(company?.id));
-  }
-  return res.json(data.map(toAppointmentView));
+  return res.json(appointmentsVisibleTo(req.user).map(toAppointmentView));
 });
 
 router.get('/agendamentos/hoje', requireAuth, (req, res) => {
-  const today = new Date();
-  const todayKey = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, '0'),
-    String(today.getDate()).padStart(2, '0')
-  ].join('-');
-  const list = state.appointments
-    .filter((item) => item.data_agendamento === todayKey)
+  const todayKey = localDateKey();
+  const list = appointmentsVisibleTo(req.user)
+    .filter((item) => String(item.data_agendamento) === todayKey)
     .map(toAppointmentView);
   return res.json(list);
 });
@@ -462,13 +470,27 @@ router.post('/agendamentos', requireAuth, requireType(['cliente']), (req, res) =
   }
 
   const company = getCompanyById(empresa_id);
-  if (!company) return res.status(404).json({ error: 'Empresa nao encontrada' });
+  if (!company || company.ativo === false) return res.status(404).json({ error: 'Empresa nao encontrada' });
 
-  const employee = state.users.find((item) => Number(item.id) === Number(funcionario_id) && item.tipo === 'funcionario' && item.ativo !== false);
+  const employee = state.users.find((item) =>
+    Number(item.id) === Number(funcionario_id) &&
+    item.tipo === 'funcionario' &&
+    item.ativo !== false &&
+    Number(item.empresa_id) === Number(company.id)
+  );
   if (!employee) return res.status(404).json({ error: 'Funcionario nao encontrado' });
 
-  const selectedServices = state.services.filter((service) => servicos.includes(Number(service.id)));
-  if (selectedServices.length === 0) return res.status(400).json({ error: 'Selecione ao menos um servico valido' });
+  const requestedServiceIds = [...new Set(
+    servicos.map((item) => Number(item?.id ?? item)).filter((id) => Number.isInteger(id) && id > 0)
+  )];
+  const selectedServices = state.services.filter((service) =>
+    requestedServiceIds.includes(Number(service.id)) &&
+    Number(service.empresa_id) === Number(company.id) &&
+    service.ativo !== false
+  );
+  if (requestedServiceIds.length === 0 || selectedServices.length !== requestedServiceIds.length) {
+    return res.status(400).json({ error: 'Selecione ao menos um servico valido' });
+  }
 
   const requestedStart = String(hora_inicio).slice(0, 5);
   const requestedDuration = selectedServices.reduce((sum, service) => sum + Number(service.duracao_minutos || 0), 0) || 30;
@@ -535,6 +557,9 @@ router.put('/agendamentos/:id/confirmar', requireAuth, (req, res) => {
 
   const isEmployee = Number(appointment.funcionario_id) === Number(req.user.id);
   if (!isEmployee) return res.status(403).json({ error: 'Sem permissao para confirmar este agendamento' });
+  if (!canTransitionStatus(appointment.status, 'confirmado')) {
+    return res.status(400).json({ error: 'Transicao de status invalida para este agendamento' });
+  }
 
   appointment.status = 'confirmado';
   appointment.updated_at = nowIso();

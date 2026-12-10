@@ -300,6 +300,10 @@ router.get('/hoje', auth, async (req, res) => {
       whereClause.empresa_id = empresaId;
     } else if (req.user.tipo === 'funcionario') {
       whereClause.funcionario_id = req.user.id;
+    } else if (req.user.tipo === 'cliente') {
+      whereClause.cliente_id = req.user.id;
+    } else {
+      return res.status(403).json({ error: 'Acesso negado' });
     }
     
     const agendamentos = await Agendamento.findAll({
