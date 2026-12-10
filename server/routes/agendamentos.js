@@ -4,6 +4,7 @@ const { Agendamento, User, Empresa, Servico, sequelize } = require('../models');
 const { Op, Transaction } = require('sequelize');
 const { authenticateToken: auth } = require('../middleware/auth');
 const { canTransitionAppointment } = require('../utils/appointmentStatus');
+const { getAppointmentAccessFilter } = require('../utils/appointmentAccess');
 const { getBusinessClock, isFutureBusinessSlot, isValidDateOnly } = require('../utils/businessTime');
 
 async function getEmpresaIdDoUsuario(user) {
@@ -40,21 +41,13 @@ const getAppointmentDuration = (appointment) => {
 // GET /api/agendamentos - Listar agendamentos
 router.get('/', auth, async (req, res) => {
   try {
-    let whereClause = {};
-    
-    // Filtrar por tipo de usuário
-    if (req.user.tipo === 'empresa') {
-      const empresaId = await getEmpresaIdDoUsuario(req.user);
-      if (!empresaId) return res.status(404).json({ error: 'Empresa não encontrada' });
-      whereClause.empresa_id = empresaId;
-    } else if (req.user.tipo === 'funcionario') {
-      whereClause.funcionario_id = req.user.id;
-    } else if (req.user.tipo === 'cliente') {
-      whereClause.cliente_id = req.user.id;
+    const access = await getAppointmentAccessFilter(req.user, getEmpresaIdDoUsuario);
+    if (access.error) {
+      return res.status(access.error.status).json({ error: access.error.message });
     }
-    
+
     const agendamentos = await Agendamento.findAll({
-      where: whereClause,
+      where: access.filter,
       include: [
         {
           model: User,
@@ -288,22 +281,16 @@ router.put('/:id/cancelar', auth, async (req, res) => {
 router.get('/hoje', auth, async (req, res) => {
   try {
     const dataHoje = getBusinessClock().date;
-    
-    let whereClause = {
-      data: dataHoje
-    };
-    
-    // Filtrar por tipo de usuário
-    if (req.user.tipo === 'empresa') {
-      const empresaId = await getEmpresaIdDoUsuario(req.user);
-      if (!empresaId) return res.status(404).json({ error: 'Empresa não encontrada' });
-      whereClause.empresa_id = empresaId;
-    } else if (req.user.tipo === 'funcionario') {
-      whereClause.funcionario_id = req.user.id;
+    const access = await getAppointmentAccessFilter(req.user, getEmpresaIdDoUsuario);
+    if (access.error) {
+      return res.status(access.error.status).json({ error: access.error.message });
     }
-    
+
     const agendamentos = await Agendamento.findAll({
-      where: whereClause,
+      where: {
+        data: dataHoje,
+        ...access.filter
+      },
       include: [
         {
           model: User,

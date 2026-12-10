@@ -16,6 +16,7 @@ const {
   nextId,
   nowIso
 } = require('./store');
+const { getAppointmentAccessFilter, matchesAppointmentAccess } = require('../utils/appointmentAccess');
 
 const router = express.Router();
 
@@ -62,6 +63,16 @@ const toAppointmentView = (appointment) => {
 };
 
 const isFinalStatus = (status) => ['realizado', 'cancelado'].includes(String(status || ''));
+
+const getEmpresaIdForUser = async (user) => getCompanyByUserId(user.id)?.id || null;
+
+const listAppointmentsForUser = async (user) => {
+  const access = await getAppointmentAccessFilter(user, getEmpresaIdForUser);
+  if (access.error) return access;
+  return {
+    data: state.appointments.filter((item) => matchesAppointmentAccess(item, access.filter))
+  };
+};
 
 const canTransitionStatus = (currentStatus, nextStatus) => {
   const from = String(currentStatus || '');
@@ -428,27 +439,26 @@ router.put('/funcionarios/agendamento/:id/status', requireAuth, requireType(['fu
   return res.json(toAppointmentView(appointment));
 });
 
-router.get('/agendamentos', requireAuth, (req, res) => {
-  let data = [];
-  if (req.user.tipo === 'cliente') {
-    data = state.appointments.filter((item) => Number(item.cliente_id) === Number(req.user.id));
-  } else if (req.user.tipo === 'funcionario') {
-    data = state.appointments.filter((item) => Number(item.funcionario_id) === Number(req.user.id));
-  } else {
-    const company = getCompanyByUserId(req.user.id);
-    data = state.appointments.filter((item) => Number(item.empresa_id) === Number(company?.id));
+router.get('/agendamentos', requireAuth, async (req, res) => {
+  const scoped = await listAppointmentsForUser(req.user);
+  if (scoped.error) {
+    return res.status(scoped.error.status).json({ error: scoped.error.message });
   }
-  return res.json(data.map(toAppointmentView));
+  return res.json(scoped.data.map(toAppointmentView));
 });
 
-router.get('/agendamentos/hoje', requireAuth, (req, res) => {
+router.get('/agendamentos/hoje', requireAuth, async (req, res) => {
   const today = new Date();
   const todayKey = [
     today.getFullYear(),
     String(today.getMonth() + 1).padStart(2, '0'),
     String(today.getDate()).padStart(2, '0')
   ].join('-');
-  const list = state.appointments
+  const scoped = await listAppointmentsForUser(req.user);
+  if (scoped.error) {
+    return res.status(scoped.error.status).json({ error: scoped.error.message });
+  }
+  const list = scoped.data
     .filter((item) => item.data_agendamento === todayKey)
     .map(toAppointmentView);
   return res.json(list);
