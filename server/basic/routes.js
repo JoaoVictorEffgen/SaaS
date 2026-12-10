@@ -241,8 +241,11 @@ router.get('/clientes/empresa/:empresaId/disponibilidade', requireAuth, (req, re
   res.json({ success: true, data: occupied });
 });
 
-router.get('/empresas', (req, res) => {
-  res.json(state.companies);
+router.get('/empresas', requireAuth, requireType(['empresa']), (req, res) => {
+  const companies = state.companies.filter((company) =>
+    Number(company.user_id) === Number(req.user.id) && company.ativo !== false
+  );
+  return res.json(companies);
 });
 
 router.get('/empresas/me', requireAuth, requireType(['empresa']), (req, res) => {
@@ -251,9 +254,14 @@ router.get('/empresas/me', requireAuth, requireType(['empresa']), (req, res) => 
   return res.json(company);
 });
 
-router.get('/empresas/:id', (req, res) => {
+router.get('/empresas/:id', requireAuth, requireType(['empresa']), (req, res) => {
   const company = getCompanyById(req.params.id);
-  if (!company) return res.status(404).json({ error: 'Empresa nao encontrada' });
+  if (!company || company.ativo === false) {
+    return res.status(404).json({ error: 'Empresa nao encontrada' });
+  }
+  if (Number(company.user_id) !== Number(req.user.id)) {
+    return res.status(403).json({ error: 'Sem permissao para acessar esta empresa' });
+  }
   return res.json(company);
 });
 
