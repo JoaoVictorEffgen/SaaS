@@ -6,6 +6,7 @@ const express = require('express');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const { User, Empresa } = require('../models');
+const { parseRecoveryEmail } = require('../utils/recoveryEmail');
 
 const router = express.Router();
 
@@ -114,7 +115,8 @@ const enviarEmailRecuperacao = async (email, codigo, nome, tipo) => {
 // POST /api/recuperar-senha - Solicitar recuperação de senha
 router.post('/', async (req, res) => {
   try {
-    const { email, tipo } = req.body;
+    const { tipo } = req.body;
+    const email = parseRecoveryEmail(req.body?.email);
 
     if (!email || !['empresa', 'cliente', 'funcionario'].includes(tipo)) {
       return res.status(400).json({ success: false, message: 'Dados inválidos' });
@@ -168,7 +170,8 @@ router.post('/', async (req, res) => {
 // POST /api/recuperar-senha/verificar-codigo - Verificar código de recuperação
 router.post('/verificar-codigo', async (req, res) => {
   try {
-    const { email, codigo, tipo } = req.body;
+    const { codigo, tipo } = req.body;
+    const email = parseRecoveryEmail(req.body?.email);
 
     if (!email || !codigo || !tipo) {
       return res.status(400).json({
@@ -202,7 +205,8 @@ router.post('/verificar-codigo', async (req, res) => {
 // POST /api/recuperar-senha/redefinir - Redefinir senha
 router.post('/redefinir', async (req, res) => {
   try {
-    const { email, codigo, novaSenha, tipo } = req.body;
+    const { codigo, novaSenha, tipo } = req.body;
+    const email = parseRecoveryEmail(req.body?.email);
 
     if (!email || !codigo || !novaSenha || !tipo) {
       return res.status(400).json({
