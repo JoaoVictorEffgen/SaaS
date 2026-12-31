@@ -6,6 +6,7 @@ import WhatsAppChat from '../shared/WhatsAppChat';
 import CompanyLocation from '../../components/shared/CompanyLocation';
 import useEmpresaBookingData from '../../hooks/useEmpresaBookingData';
 import apiService from '../../services/apiService';
+import { hasRequiredBookingFields } from '../../utils/bookingValidation';
 
 const AgendamentoEmpresa = () => {
   const { empresaId } = useParams();
@@ -170,9 +171,8 @@ const AgendamentoEmpresa = () => {
   });
 
   const handleConfirmarAgendamento = async () => {
-    // Validar campos obrigatórios
-    if (!quickBooking.nome || !quickBooking.telefone || !quickBooking.data || 
-        !quickBooking.hora || !quickBooking.funcionario_id || quickBooking.servicos.length === 0) {
+    // Telefone do perfil é opcional no cadastro e a API não o usa na reserva.
+    if (!hasRequiredBookingFields(quickBooking)) {
       alert('Por favor, preencha todos os campos obrigatórios.');
       return;
     }
@@ -640,13 +640,12 @@ const AgendamentoEmpresa = () => {
                   <div>
                     <input
                       type="tel"
-                  placeholder="Seu telefone"
-                  value={user.telefone || user.whatsapp}
+                  placeholder="Telefone não informado"
+                  value={user.telefone || user.whatsapp || ''}
                   readOnly
                   className="w-full px-4 py-3 border border-gray-200 bg-gray-50 rounded-xl text-lg text-gray-700 cursor-not-allowed"
-                      required
                     />
-                <p className="text-sm text-gray-500 mt-1">Telefone do seu perfil</p>
+                <p className="text-sm text-gray-500 mt-1">Telefone do seu perfil (opcional)</p>
               </div>
                   </div>
                 </div>
